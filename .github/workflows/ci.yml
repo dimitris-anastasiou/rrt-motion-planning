@@ -6,8 +6,8 @@ jobs:
   core:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: python -m pip install ./rrt_planner pytest coverage ruff==0.6.9 ruamel.yaml==0.19.1
@@ -35,7 +35,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - run: |
           source /opt/ros/jazzy/setup.bash
           apt-get update
@@ -47,5 +47,5 @@ jobs:
           colcon test-result --verbose
           colcon test --packages-select rrt_planner --event-handlers console_direct+ --pytest-args ' -k' test_graph
           colcon test-result --verbose
-          python3 -m coverage run --branch --include="*/rrt_planner/core.py,*/rrt_planner/node.py" -m pytest -v rrt_planner/test
+          python3 -m coverage run --branch --include="*/rrt_planner/core.py" -m pytest -v rrt_planner/test
           python3 -m coverage report -m | tee -a "$GITHUB_STEP_SUMMARY"

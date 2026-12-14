@@ -1,5 +1,7 @@
 """Exercise joint-space search without a ROS graph."""
 
+from unittest.mock import Mock
+
 import numpy as np
 import pytest
 
@@ -58,3 +60,40 @@ def test_no_connection() -> None:
     planner = Planner([0], [1], iterations=20, goal_bias=1)
     assert not planner.plan([0], [1], lambda point: abs(point[0] - 0.5) > 0.1)
     assert not planner._shortcut([np.zeros(1), np.ones(1)], lambda point: False)
+
+
+def test_repeated_sample(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    Skip a zero-length extension and avoid duplicating a goal reached exactly.
+
+    Args:
+        monkeypatch: Replace the random source with a controlled sequence for this test.
+    """
+    # Direct motion crosses the disk. Visit the start again before taking a detour.
+    generator = Mock()
+    generator.random.return_value = 0.9
+    generator.uniform.side_effect = [np.array(point) for point in [(-0.5, 0.0), (0.0, 0.5), (0.5, 0.0)]]
+    monkeypatch.setattr(np.random, 'default_rng', lambda seed: generator)
+    planner = Planner([-1, -1], [1, 1], step=1.2, iterations=3)
+    goal_checks = 0
+
+    def valid(point: np.ndarray) -> bool:
+        """
+        Block the first attempted connection after endpoint validation.
+
+        Args:
+            point: Sample under consideration.
+
+        Returns:
+            True outside the disk except during the temporary blockage.
+        """
+        # Represent a transient validity rejection at the target.
+        nonlocal goal_checks
+        if np.array_equal(point, [0.5, 0.0]):
+            goal_checks += 1
+            return goal_checks != 2
+        return np.linalg.norm(point) > 0.1
+
+    # Verify the path includes no duplicate endpoints.
+    path = planner.plan([-0.5, 0], [0.5, 0], valid)
+    assert path and np.all(np.linalg.norm(np.diff(path, axis=0), axis=1) > 0)
