@@ -79,13 +79,16 @@ def test_graph() -> None:
         goal = PoseStamped()
         goal.header.frame_id = 'base_link'
         goal.pose.orientation.w = 1.0
+        state = JointState(name=['joint_2', 'joint_1'], position=[0.0, 0.1])
+
+        # Decouple the input rates from service traffic to avoid flooding the executor.
+        probe.create_timer(0.05, lambda: feedback.publish(state))
+        probe.create_timer(0.5, lambda: goals.publish(goal))
         deadline = time.monotonic() + 25
 
-        # Repeat volatile inputs until discovery completes and the expected outputs arrive.
+        # Keep servicing MoveIt requests until a complete trajectory arrives.
         while not plans:
             assert process.poll() is None and time.monotonic() < deadline
-            feedback.publish(JointState(name=['joint_2', 'joint_1'], position=[0.0, 0.1]))
-            goals.publish(goal)
             rclpy.spin_once(probe, timeout_sec=0.1)
 
         # Check endpoint order and monotonic durations.
