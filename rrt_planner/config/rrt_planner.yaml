@@ -1,0 +1,16 @@
+/**:
+  ros__parameters:
+    state_timeout: 1.0
+    group: arm
+    base_link: base_link
+    tip_link: tool0
+    joints: [joint_1, joint_2]
+    lower: [-1.0, -1.0]
+    upper: [1.0, 1.0]
+    speed: 0.25
+    resolution: 0.04
+    step: 0.25
+    goal_bias: 0.15
+    iterations: 1000
+    seed: 42
+    timeout: 10.0
