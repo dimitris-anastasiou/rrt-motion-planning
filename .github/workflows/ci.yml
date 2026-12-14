@@ -1,0 +1,51 @@
+name: rrt_planner
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install ./rrt_planner pytest coverage ruff==0.6.9 ruamel.yaml==0.19.1
+      - name: Check Python, YAML and XML
+        run: |
+          ruff check --isolated --extend-select Q --config "lint.flake8-quotes.inline-quotes='single'" rrt_planner
+          python - <<'PYTHON'
+          from pathlib import Path
+          from xml.etree import ElementTree
+          from ruamel.yaml import YAML
+
+          for path in Path('.').glob('rrt_planner/package.xml'):
+              ElementTree.parse(path)
+          for folder in (Path('.github/workflows'), Path('rrt_planner/config')):
+              for path in folder.glob('*.y*ml'):
+                  list(YAML(typ='safe').load_all(path.read_text()))
+          PYTHON
+      - run: |
+          coverage run --branch --include="*/rrt_planner/core.py" -m pytest rrt_planner/test/test_core.py
+          coverage report -m --fail-under=95
+  ros:
+    runs-on: ubuntu-latest
+    container: ros:jazzy-ros-base
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          source /opt/ros/jazzy/setup.bash
+          apt-get update
+          apt-get install -y python3-pytest python3-coverage python3-numpy ros-jazzy-moveit-msgs
+          colcon build --packages-up-to rrt_planner
+          source install/setup.bash
+          ros2 launch rrt_planner rrt_planner.launch.py --show-args
+          colcon test --packages-select rrt_planner --event-handlers console_direct+
+          colcon test-result --verbose
+          colcon test --packages-select rrt_planner --event-handlers console_direct+ --pytest-args ' -k' test_graph
+          colcon test-result --verbose
+          python3 -m coverage run --branch --include="*/rrt_planner/core.py,*/rrt_planner/node.py" -m pytest -v rrt_planner/test
+          python3 -m coverage report -m | tee -a "$GITHUB_STEP_SUMMARY"
