@@ -1,6 +1,5 @@
 """Check joint limits, endpoints and search budgets."""
 
-
 import numpy as np
 import pytest
 
@@ -14,8 +13,6 @@ def test_bounds() -> None:
     """
     Reject malformed limits, nonfinite input and invalid search budgets.
     """
-    # Cover construction and runtime validation independently.
-
     # Check empty, mismatched, zero-width and infinite bounds.
     for lower, upper in [([], []), ([0], [1, 2]), ([0], [0]), ([0], [np.inf])]:
         with pytest.raises(ValueError):
