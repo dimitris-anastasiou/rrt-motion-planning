@@ -1,4 +1,4 @@
-# Standalone Testing
+# `rrt_planner` Standalone Testing
 
 Check the [Python API](standalone_usage.md) and [equations](../architecture.md) without ROS. See [ROS testing](../testing.md) for message transport.
 

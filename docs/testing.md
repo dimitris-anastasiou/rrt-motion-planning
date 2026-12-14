@@ -1,4 +1,4 @@
-# ROS 2 Testing
+# `rrt_planner` ROS 2 Testing
 
 Check the [ROS interface](ros2-usage.md) alongside the [numerical tests](standalone/standalone_testing.md). See [architecture](architecture.md) for state conventions.
 
@@ -28,7 +28,7 @@ cd ~/rrt_planner_ws
 source /opt/ros/jazzy/setup.bash
 source install/setup.bash
 export ROS_DOMAIN_ID=47
-sudo apt-get install -y python3-pytest python3-coverage
+sudo apt-get install -y python3-pytest python3-pytest-cov python3-coverage
 ```
 
 
@@ -70,12 +70,11 @@ python3 -m pytest src/rrt-motion-planning/rrt_planner/test --collect-only
 
 ## Coverage
 
-In the same sourced workspace, collect Python coverage in the pytest process. The source filter includes `core.py`. It excludes tests, launch files and generated message bindings.
+From the sourced workspace root, use the Ubuntu 24.04 `pytest-cov` package to collect fresh counters across the test process and the launched Python node. The installed `rrt_planner` module contains `core.py`, `node.py` and `__init__.py`. Tests, launch descriptions, generated bindings and system dependencies are outside the source filter.
 
 ```bash
-python3 -m coverage run --branch --include="*/rrt_planner/core.py" -m pytest -v src/rrt-motion-planning/rrt_planner/test
-python3 -m coverage report -m
-python3 -m coverage html
+python3 -m pytest -v src/rrt-motion-planning/rrt_planner/test \
+    --cov=rrt_planner --cov-branch --cov-report=term-missing --cov-report=html
 python3 -m webbrowser "file://$PWD/htmlcov/index.html"
 ```
 
@@ -86,4 +85,5 @@ python3 -m webbrowser "file://$PWD/htmlcov/index.html"
 
 > ## IMPORTANT NOTES
 >
-> The launch test checks the installed node via ROS traffic. The node subprocess is outside this coverage report. An empty selection or discovery timeout is not a passing run.
+> Confirm both `node.py` and `core.py` report executed lines. A standalone core report cannot establish ROS message delivery.
+> The graph test uses MoveIt service doubles. It does not verify a live planning scene.

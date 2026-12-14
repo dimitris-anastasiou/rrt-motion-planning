@@ -39,7 +39,7 @@ jobs:
       - run: |
           source /opt/ros/jazzy/setup.bash
           apt-get update
-          apt-get install -y python3-pytest python3-coverage python3-numpy ros-jazzy-moveit-msgs
+          apt-get install -y python3-pytest python3-pytest-cov python3-coverage python3-numpy ros-jazzy-moveit-msgs
           colcon build --packages-up-to rrt_planner
           source install/setup.bash
           ros2 launch rrt_planner rrt_planner.launch.py --show-args
@@ -47,5 +47,12 @@ jobs:
           colcon test-result --verbose
           colcon test --packages-select rrt_planner --event-handlers console_direct+ --pytest-args ' -k' test_graph
           colcon test-result --verbose
-          python3 -m coverage run --branch --include="*/rrt_planner/core.py" -m pytest -v rrt_planner/test
-          python3 -m coverage report -m | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -m pytest -v rrt_planner/test --cov=rrt_planner --cov-branch --cov-report=term-missing --cov-report=xml
+          python3 - <<'PYTHON'
+          from xml.etree import ElementTree
+
+          report = ElementTree.parse('coverage.xml')
+          for module in ('core.py', 'node.py'):
+              entries = [entry for entry in report.iter('class') if entry.get('filename').endswith(module)]
+              assert entries and all(float(entry.get('line-rate')) > 0 for entry in entries), module
+          PYTHON

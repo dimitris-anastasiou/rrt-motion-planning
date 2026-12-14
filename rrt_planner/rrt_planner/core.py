@@ -72,6 +72,10 @@ class Planner:
         return point.shape == self.lower.shape and bool(np.all((point >= self.lower) & (point <= self.upper)))
 
 
+    # ----------------------------------------------------------------------------------------------
+    # Segment validation
+    # ----------------------------------------------------------------------------------------------
+
     def _edge(self, start: Configuration, end: Configuration, valid: Validity) -> list[Configuration]:
         """
         Sample a linear edge from a previously validated start.
@@ -88,6 +92,8 @@ class Planner:
         distance = np.linalg.norm(end - start)
         count = max(1, math.ceil(distance / self.resolution))
         samples = []
+
+        # Include the exact destination and stop on the first invalid state.
         for index in range(1, count + 1):
             point = end if index == count else start + (end - start) * (index / count)
             if not valid(point):
@@ -95,6 +101,10 @@ class Planner:
             samples.append(point)
         return samples
 
+
+    # ----------------------------------------------------------------------------------------------
+    # Tree growth and path reconstruction
+    # ----------------------------------------------------------------------------------------------
 
     def plan(
         self, start: Sequence[float], goal: Sequence[float], valid: Validity, seed: int | None = None
@@ -124,28 +134,40 @@ class Planner:
         if direct:
             return [root, *direct]
 
-        # Extend from the nearest vertex toward the sampled configuration.
+        # Create independent random state and seed the search tree.
         random = np.random.default_rng(seed)
         vertices = [root]
         parents = [-1]
+
+        # Limit search work even when every candidate is rejected.
         for _ in range(self.iterations):
             sample = target if random.random() < self.goal_bias else random.uniform(self.lower, self.upper)
+
+            # Find the closest existing configuration in Euclidean joint space.
             distances = np.linalg.norm(vertices - sample, axis=1)
             nearest = int(np.argmin(distances))
             distance = distances[nearest]
             if distance == 0:
                 continue
+
+            # Limit the displacement before testing the entire incoming edge.
             origin = vertices[nearest]
             candidate = origin + (sample - origin) * min(1.0, self.step / distance)
             if not self._edge(origin, candidate, valid):
                 continue
+
+            # Record the accepted vertex and its parent at matching indices.
             vertices.append(candidate)
             parents.append(nearest)
 
             # Only reconstruct a path after verifying the final connection.
-            if np.linalg.norm(target - candidate) <= self.step and self._edge(candidate, target, valid):
+            if np.linalg.norm(target - candidate) > self.step:
+                continue
+            if self._edge(candidate, target, valid):
                 chain = [target]
                 index = len(vertices) - 1
+
+                # Trace parent indices without duplicating an exact goal sample.
                 while index >= 0:
                     if not np.array_equal(chain[-1], vertices[index]):
                         chain.append(vertices[index])
@@ -168,7 +190,10 @@ class Planner:
         # Connect to the furthest reachable successor at each retained vertex.
         path = [chain[0]]
         cursor = 0
+
+        # Retain only shortcuts whose samples still pass the validity check.
         while cursor < len(chain) - 1:
+            # Try the longest shortcut first and fall back to adjacent vertices.
             for successor in range(len(chain) - 1, cursor, -1):
                 samples = self._edge(chain[cursor], chain[successor], valid)
                 if samples:

@@ -80,6 +80,8 @@ def test_graph() -> None:
         goal.header.frame_id = 'base_link'
         goal.pose.orientation.w = 1.0
         deadline = time.monotonic() + 25
+
+        # Repeat volatile inputs until discovery completes and the expected outputs arrive.
         while not plans:
             assert process.poll() is None and time.monotonic() < deadline
             feedback.publish(JointState(name=['joint_2', 'joint_1'], position=[0.0, 0.1]))
@@ -93,6 +95,7 @@ def test_graph() -> None:
         times = [stamp.sec * 10**9 + stamp.nanosec for stamp in stamps]
         assert len(times) >= 6 and times == sorted(set(times))
     finally:
+        # Release the ROS context and stop the launched process group.
         probe.destroy_node()
         rclpy.shutdown()
         if process.poll() is None:

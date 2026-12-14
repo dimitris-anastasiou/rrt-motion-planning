@@ -40,6 +40,8 @@ class PlanningNode(Node):
         self.base = parameter('base_link', 'base_link').value
         self.tip = parameter('tip_link', 'tool0').value
         self.names = parameter('joints', ['joint_1', 'joint_2']).value
+
+        # Build the joint-space search from the configured limits and sampling parameters.
         self.planner = Planner(
             parameter('lower', [-1.0, -1.0]).value,
             parameter('upper', [1.0, 1.0]).value,
@@ -63,11 +65,19 @@ class PlanningNode(Node):
         self.current = None
         self.ik = self.create_client(GetPositionIK, 'compute_ik')
         self.validity = self.create_client(GetStateValidity, 'check_state_validity')
+
+        # Register feedback and trajectory endpoints in the node namespace.
         self.output = self.create_publisher(JointTrajectory, 'joint_trajectory', 1)
         self.create_subscription(JointState, 'joint_states', self.on_state, qos_profile_sensor_data)
+
+        # Serialize goals without blocking service responses or feedback.
         self.goals = MutuallyExclusiveCallbackGroup()
         self.create_subscription(PoseStamped, 'motion_planning_goal', self.on_goal, 1, callback_group=self.goals)
 
+
+    # ----------------------------------------------------------------------------------------------
+    # Feedback and joint ordering
+    # ----------------------------------------------------------------------------------------------
 
     def _ordered(self, state: JointState) -> Configuration:
         """
@@ -82,6 +92,8 @@ class PlanningNode(Node):
         # Reject ambiguous arrays instead of silently truncating or overwriting joints.
         if len(state.name) != len(state.position) or len(set(state.name)) != len(state.name):
             raise ValueError('Malformed joint state')
+
+        # Select the active group by name and validate each coordinate.
         values = np.array([state.position[state.name.index(name)] for name in self.names])
         if not self.planner.contains(values):
             raise ValueError('Joint state outside planning limits')
@@ -102,6 +114,10 @@ class PlanningNode(Node):
             self.current = None
 
 
+    # ----------------------------------------------------------------------------------------------
+    # MoveIt service requests
+    # ----------------------------------------------------------------------------------------------
+
     def _call(self, client: Client, request: object) -> object:
         """
         Limit each service wait to the remaining planning budget.
@@ -117,9 +133,13 @@ class PlanningNode(Node):
         remaining = self.deadline - time.monotonic()
         if remaining <= 0 or not client.service_is_ready():
             raise TimeoutError('Planning deadline expired or MoveIt service unavailable')
+
+        # Wake the waiting worker when the service future completes.
         ready = Event()
         future = client.call_async(request)
         future.add_done_callback(lambda response: ready.set())
+
+        # Cancel the local future if the service misses the deadline.
         if not ready.wait(remaining):
             future.cancel()
             raise TimeoutError('MoveIt request timed out')
@@ -144,6 +164,10 @@ class PlanningNode(Node):
         return self._call(self.validity, request).valid
 
 
+    # ----------------------------------------------------------------------------------------------
+    # Planning and trajectory publication
+    # ----------------------------------------------------------------------------------------------
+
     def on_goal(self, goal: PoseStamped) -> None:
         """
         Resolve a base-frame target and publish only a complete, sampled plan.
@@ -156,11 +180,16 @@ class PlanningNode(Node):
         if snapshot is None or time.monotonic() - snapshot[0] > self.state_timeout:
             self.get_logger().warning('Missing or stale joint feedback')
             return
+
+        # Verify the frame, translation and quaternion before requesting IK.
         position = goal.pose.position
         rotation = goal.pose.orientation
         norm = math.hypot(rotation.x, rotation.y, rotation.z, rotation.w)
-        if (goal.header.frame_id != self.base or not math.isclose(norm, 1.0, abs_tol=1e-4)
-                or not all(map(math.isfinite, (position.x, position.y, position.z)))):
+        if (
+            goal.header.frame_id != self.base
+            or not math.isclose(norm, 1.0, abs_tol=1e-4)
+            or not all(map(math.isfinite, (position.x, position.y, position.z)))
+        ):
             self.get_logger().warning('Invalid goal pose or frame')
             return
 
@@ -182,6 +211,8 @@ class PlanningNode(Node):
             response = self._call(self.ik, request)
             if response.error_code.val != MoveItErrorCodes.SUCCESS:
                 raise ValueError('IK failed')
+
+            # Reorder the solution before sampling edges against the planning scene.
             target = self._ordered(response.solution.joint_state)
             path = self.planner.plan(start, target, self._valid, self.seed)
             if not path:
@@ -192,8 +223,12 @@ class PlanningNode(Node):
 
         # Discard a plan if the start has moved while the search was running.
         latest = self.current
-        if (latest is None or time.monotonic() - latest[0] > self.state_timeout
-                or np.linalg.norm(latest[1] - start) > 1e-3 or time.monotonic() > self.deadline):
+        if (
+            latest is None
+            or time.monotonic() - latest[0] > self.state_timeout
+            or np.linalg.norm(latest[1] - start) > 1e-3
+            or time.monotonic() > self.deadline
+        ):
             self.get_logger().warning('Start changed, feedback expired or planning timed out')
             return
 
@@ -201,12 +236,16 @@ class PlanningNode(Node):
         trajectory = JointTrajectory(joint_names=self.names)
         elapsed = 0
         previous = start
+
+        # Accumulate integer nanoseconds to preserve strictly increasing waypoint times.
         for point in path:
             elapsed += max(1, math.ceil(np.max(np.abs(point - previous)) * 1e9 / self.speed))
             waypoint = JointTrajectoryPoint(positions=point.tolist())
             waypoint.time_from_start = Duration(nanoseconds=elapsed).to_msg()
             trajectory.points.append(waypoint)
             previous = point
+
+        # Publish only after the complete trajectory has been assembled.
         self.output.publish(trajectory)
 
 

@@ -2,11 +2,14 @@
 
 from setuptools import setup
 
+
+# Register Python modules and the installed ROS package resources.
 name = 'rrt_planner'
 setup(
     name=name,
     version='0.1.0',
     packages=[name],
+    # Keep launch and configuration files under the package share directory.
     data_files=[
         ('share/ament_index/resource_index/packages', ['resource/' + name]),
         ('share/' + name, ['package.xml']),
