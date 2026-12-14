@@ -28,7 +28,7 @@ cd ~/rrt_planner_ws
 source /opt/ros/jazzy/setup.bash
 source install/setup.bash
 export ROS_DOMAIN_ID=47
-sudo apt-get install -y python3-pytest python3-pytest-cov python3-coverage
+sudo apt-get install -y python3-pytest python3-coverage
 ```
 
 
@@ -70,11 +70,25 @@ python3 -m pytest src/rrt-motion-planning/rrt_planner/test --collect-only
 
 ## Coverage
 
-From the sourced workspace root, use the Ubuntu 24.04 `pytest-cov` package to collect fresh counters across the test process and the launched Python node. The installed `rrt_planner` module contains `core.py`, `node.py` and `__init__.py`. Tests, launch descriptions, generated bindings and system dependencies are outside the source filter.
+In the same Bash shell, start from the workspace root. The temporary Python startup hook enables coverage in pytest and its launched ROS processes. The source filter selects the installed `core.py` and `node.py` modules. It excludes test code, generated bindings, launch files and dependencies.
 
 ```bash
-python3 -m pytest -v src/rrt-motion-planning/rrt_planner/test \
-    --cov=rrt_planner --cov-branch --cov-report=term-missing --cov-report=html
+coverage_dir="$(mktemp -d)"
+export COVERAGE_FILE="$coverage_dir/.coverage"
+cat > "$coverage_dir/ros.ini" <<'CONFIG'
+[run]
+parallel = true
+branch = true
+include =
+    */rrt_planner/core.py
+    */rrt_planner/node.py
+CONFIG
+echo 'import coverage; coverage.process_startup()' > "$coverage_dir/sitecustomize.py"
+COVERAGE_PROCESS_START="$coverage_dir/ros.ini" PYTHONPATH="$coverage_dir:$PYTHONPATH" \
+    python3 -m pytest -v src/rrt-motion-planning/rrt_planner/test
+python3 -m coverage combine "$coverage_dir"
+python3 -m coverage report -m
+python3 -m coverage html
 python3 -m webbrowser "file://$PWD/htmlcov/index.html"
 ```
 

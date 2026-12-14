@@ -39,7 +39,7 @@ jobs:
       - run: |
           source /opt/ros/jazzy/setup.bash
           apt-get update
-          apt-get install -y python3-pytest python3-pytest-cov python3-coverage python3-numpy ros-jazzy-moveit-msgs
+          apt-get install -y python3-pytest python3-coverage python3-numpy ros-jazzy-moveit-msgs
           colcon build --packages-up-to rrt_planner
           source install/setup.bash
           ros2 launch rrt_planner rrt_planner.launch.py --show-args
@@ -47,7 +47,26 @@ jobs:
           colcon test-result --verbose
           colcon test --packages-select rrt_planner --event-handlers console_direct+ --pytest-args ' -k' test_graph
           colcon test-result --verbose
-          python3 -m pytest -v rrt_planner/test --cov=rrt_planner --cov-branch --cov-report=term-missing --cov-report=xml
+      - name: Measure the installed modules across ROS processes
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          source install/setup.bash
+          coverage_dir="$(mktemp -d)"
+          export COVERAGE_FILE="$coverage_dir/.coverage"
+          cat > "$coverage_dir/ros.ini" <<'CONFIG'
+          [run]
+          parallel = true
+          branch = true
+          include =
+              */rrt_planner/core.py
+              */rrt_planner/node.py
+          CONFIG
+          echo 'import coverage; coverage.process_startup()' > "$coverage_dir/sitecustomize.py"
+          COVERAGE_PROCESS_START="$coverage_dir/ros.ini" PYTHONPATH="$coverage_dir:$PYTHONPATH" \
+              python3 -m pytest -v rrt_planner/test
+          python3 -m coverage combine "$coverage_dir"
+          python3 -m coverage report -m
+          python3 -m coverage xml
           python3 - <<'PYTHON'
           from xml.etree import ElementTree
 
