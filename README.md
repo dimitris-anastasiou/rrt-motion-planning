@@ -25,7 +25,7 @@ For use without a ROS 2 install prefix, see [Standalone Usage](docs/standalone/s
 
 ## Table of Contents
 
-- [Original ROS 2 Demonstrations](#original-ros-2-demonstrations)
+- [ROS 2 Demonstrations](#ros-2-demonstrations)
 - [Installation & Setup](#installation--setup)
   - [Dependencies](#dependencies)
   - [Building the Package](#building-the-package)
@@ -38,13 +38,13 @@ For use without a ROS 2 install prefix, see [Standalone Usage](docs/standalone/s
 
 
 
-## Original ROS 2 Demonstrations
+## ROS 2 Demonstrations
 
 | Video 1 | Video 2 |
 |---|---|
 | [![YouTube Video 1](https://img.youtube.com/vi/MTEMFD5bnlk/0.jpg)](https://www.youtube.com/watch?v=MTEMFD5bnlk) | [![YouTube Video 2](https://img.youtube.com/vi/iff-jk5FrEs/0.jpg)](https://www.youtube.com/watch?v=iff-jk5FrEs) |
 
-These videos show the [original implementation](https://github.com/dimitris-anastasiou/rrt-motion-planning/tree/7ed2f53) in an external simulation environment. The simulator is outside this package.
+These videos show how an RRT planner guides a simulated robot arm around obstacles in ROS 2.
 
 
 ---
