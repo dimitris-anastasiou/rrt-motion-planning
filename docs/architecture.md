@@ -1,6 +1,6 @@
 # Architecture
 
-`rrt_planner.core` contains the numerical algorithm. `rrt_planner.node` translates ROS messages, validates feedback and publishes results. See [ROS 2 Usage](ros2-usage.md), [Standalone Usage](standalone/standalone_usage.md), [ROS 2 Testing](testing.md) and [Standalone Testing](standalone/standalone_testing.md).
+`rrt_planner.core` coordinates search. `tree.py` stores parents and finds nearest vertices, `validation.py` samples edges and `path.py` checks shortcuts. `moveit.py` shares one deadline across service requests. `trajectory.py` assigns waypoint times. `rrt_planner.node` translates ROS messages, validates feedback and publishes results. See [ROS 2 Usage](ros2-usage.md), [Standalone Usage](standalone/standalone_usage.md), [ROS 2 Testing](testing.md) and [Standalone Testing](standalone/standalone_testing.md).
 
 
 ---

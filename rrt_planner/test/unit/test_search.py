@@ -1,4 +1,4 @@
-"""Exercise joint-space search without a ROS graph."""
+"""Check obstacle detours, blocked paths and repeated samples."""
 
 from unittest.mock import Mock
 
@@ -6,39 +6,11 @@ import numpy as np
 import pytest
 
 from rrt_planner.core import Planner
+from rrt_planner.path import shortcut
 
 
-# ----------------------------------------------------------------------------------------------
-# Bounds and endpoints
-# ----------------------------------------------------------------------------------------------
+pytestmark = pytest.mark.unit
 
-def test_bounds() -> None:
-    """
-    Reject malformed limits, nonfinite input and invalid search budgets.
-    """
-    # Cover construction and runtime validation independently.
-
-    # Check empty, mismatched, zero-width and infinite bounds.
-    for lower, upper in [([], []), ([0], [1, 2]), ([0], [0]), ([0], [np.inf])]:
-        with pytest.raises(ValueError):
-            Planner(lower, upper)
-
-    # Reject parameters that could stall interpolation or exploration.
-    for settings in [{'step': 0}, {'resolution': -1}, {'iterations': 0}, {'goal_bias': 2}]:
-        with pytest.raises(ValueError):
-            Planner([0], [1], **settings)
-
-    # Verify boundaries and exact endpoints in one dimension.
-    planner = Planner([0], [1], resolution=0.5)
-    assert not planner.plan([0], [np.nan], lambda point: True)
-    assert not planner.plan([0], [1], lambda point: point[0] != 1)
-    np.testing.assert_allclose(planner.plan([0], [0], lambda point: True), [[0]])
-    np.testing.assert_allclose(planner.plan([0], [1], lambda point: True), [[0], [0.5], [1]])
-
-
-# ----------------------------------------------------------------------------------------------
-# Obstacle and failure regressions
-# ----------------------------------------------------------------------------------------------
 
 def test_detour() -> None:
     """
@@ -61,7 +33,7 @@ def test_no_connection() -> None:
     # Separate the endpoints with an impassable interval.
     planner = Planner([0], [1], iterations=20, goal_bias=1)
     assert not planner.plan([0], [1], lambda point: abs(point[0] - 0.5) > 0.1)
-    assert not planner._shortcut([np.zeros(1), np.ones(1)], lambda point: False)
+    assert not shortcut(planner.resolution, [np.zeros(1), np.ones(1)], lambda point: False)
 
 
 def test_repeated_sample(monkeypatch: pytest.MonkeyPatch) -> None:

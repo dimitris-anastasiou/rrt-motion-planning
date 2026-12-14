@@ -2,23 +2,22 @@
 
 import math
 import time
-from threading import Event
 
 import numpy as np
 import rclpy
 from geometry_msgs.msg import PoseStamped
-from moveit_msgs.msg import MoveItErrorCodes
 from moveit_msgs.srv import GetPositionIK, GetStateValidity
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
-from rclpy.client import Client
-from rclpy.duration import Duration
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import JointState
-from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
+from trajectory_msgs.msg import JointTrajectory
 
-from .core import Configuration, Planner
+from .core import Planner
+from .moveit import Scene
+from .trajectory import timed_path
+from .validation import Configuration
 
 
 # ----------------------------------------------------------------------------------------------
@@ -115,56 +114,6 @@ class PlanningNode(Node):
 
 
     # ----------------------------------------------------------------------------------------------
-    # MoveIt service requests
-    # ----------------------------------------------------------------------------------------------
-
-    def _call(self, client: Client, request: object) -> object:
-        """
-        Limit each service wait to the remaining planning budget.
-
-        Args:
-            client: MoveIt service client.
-            request: Request matching that service.
-
-        Returns:
-            Completed response, or raises TimeoutError when the deadline expires.
-        """
-        # Wait on a separate executor worker without nested spinning.
-        remaining = self.deadline - time.monotonic()
-        if remaining <= 0 or not client.service_is_ready():
-            raise TimeoutError('Planning deadline expired or MoveIt service unavailable')
-
-        # Wake the waiting worker when the service future completes.
-        ready = Event()
-        future = client.call_async(request)
-        future.add_done_callback(lambda response: ready.set())
-
-        # Cancel the local future if the service misses the deadline.
-        if not ready.wait(remaining):
-            future.cancel()
-            raise TimeoutError('MoveIt request timed out')
-        return future.result()
-
-
-    def _valid(self, point: Configuration) -> bool:
-        """
-        Query the active planning scene for one sample.
-
-        Args:
-            point: Joint positions in configured order.
-
-        Returns:
-            MoveIt validity flag for the configured planning group.
-        """
-        # Preserve the other joints in the planning scene.
-        request = GetStateValidity.Request()
-        request.group_name = self.group
-        request.robot_state.is_diff = True
-        request.robot_state.joint_state = JointState(name=self.names, position=point.tolist())
-        return self._call(self.validity, request).valid
-
-
-    # ----------------------------------------------------------------------------------------------
     # Planning and trajectory publication
     # ----------------------------------------------------------------------------------------------
 
@@ -194,27 +143,13 @@ class PlanningNode(Node):
             return
 
         # Seed collision-aware IK from the start configuration.
-        self.deadline = time.monotonic() + self.timeout
+        scene = Scene(self.ik, self.validity, self.group, self.names, self.tip, self.timeout)
         start = snapshot[1]
-        request = GetPositionIK.Request()
-        query = request.ik_request
-        query.group_name = self.group
-        query.ik_link_name = self.tip
-        query.robot_state.is_diff = True
-        query.robot_state.joint_state = JointState(name=self.names, position=start.tolist())
-        query.pose_stamped = goal
-        query.timeout = Duration(seconds=self.timeout).to_msg()
-        query.avoid_collisions = True
 
-        # Reject service failures, incomplete solutions and disconnected trees.
+        # Reject failed IK and reorder the solution before validating edges.
         try:
-            response = self._call(self.ik, request)
-            if response.error_code.val != MoveItErrorCodes.SUCCESS:
-                raise ValueError('IK failed')
-
-            # Reorder the solution before sampling edges against the planning scene.
-            target = self._ordered(response.solution.joint_state)
-            path = self.planner.plan(start, target, self._valid, self.seed)
+            target = self._ordered(scene.solve(start, goal))
+            path = self.planner.plan(start, target, scene.valid, self.seed)
             if not path:
                 raise ValueError('No valid connection')
         except (ValueError, RuntimeError, TimeoutError) as error:
@@ -227,26 +162,13 @@ class PlanningNode(Node):
             latest is None
             or time.monotonic() - latest[0] > self.state_timeout
             or np.linalg.norm(latest[1] - start) > 1e-3
-            or time.monotonic() > self.deadline
+            or time.monotonic() > scene.deadline
         ):
             self.get_logger().warning('Start changed, feedback expired or planning timed out')
             return
 
-        # Assign strictly increasing times using the largest joint displacement per segment.
-        trajectory = JointTrajectory(joint_names=self.names)
-        elapsed = 0
-        previous = start
-
-        # Accumulate integer nanoseconds to preserve strictly increasing waypoint times.
-        for point in path:
-            elapsed += max(1, math.ceil(np.max(np.abs(point - previous)) * 1e9 / self.speed))
-            waypoint = JointTrajectoryPoint(positions=point.tolist())
-            waypoint.time_from_start = Duration(nanoseconds=elapsed).to_msg()
-            trajectory.points.append(waypoint)
-            previous = point
-
         # Publish only after the complete trajectory has been assembled.
-        self.output.publish(trajectory)
+        self.output.publish(timed_path(self.names, path, self.speed))
 
 
 # ----------------------------------------------------------------------------------------------

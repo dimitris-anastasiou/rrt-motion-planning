@@ -1,5 +1,6 @@
-"""Verify the installed planner with ROS service doubles and topic traffic."""
+"""Check MoveIt service doubles, joint ordering and waypoint timing."""
 
+import pytest
 import signal
 import subprocess
 import time
@@ -13,9 +14,8 @@ from sensor_msgs.msg import JointState
 from trajectory_msgs.msg import JointTrajectory
 
 
-# ----------------------------------------------------------------------------------------------
-# MoveIt service fixtures
-# ----------------------------------------------------------------------------------------------
+pytestmark = pytest.mark.integration
+
 
 def solve(request: GetPositionIK.Request, response: GetPositionIK.Response) -> GetPositionIK.Response:
     """
@@ -51,10 +51,6 @@ def validate(request: GetStateValidity.Request, response: GetStateValidity.Respo
     response.valid = request.group_name == 'arm'
     return response
 
-
-# ----------------------------------------------------------------------------------------------
-# Installed node
-# ----------------------------------------------------------------------------------------------
 
 def test_graph() -> None:
     """

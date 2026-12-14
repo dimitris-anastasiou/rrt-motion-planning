@@ -63,6 +63,8 @@ source /opt/ros/jazzy/setup.bash
 mkdir -p ~/rrt_planner_ws/src
 cd ~/rrt_planner_ws
 git clone https://github.com/dimitris-anastasiou/rrt-motion-planning.git src/rrt-motion-planning
+# To review an open dev branch, uncomment the next line before building.
+# git -C src/rrt-motion-planning switch --track origin/dev
 ```
 
 From the workspace root, run `sudo rosdep init` once if needed. Install package dependencies.

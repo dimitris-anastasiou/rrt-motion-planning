@@ -37,14 +37,17 @@ python -m pip install ./rrt_planner pytest coverage
 In the same environment, run the suite, select the detour test or list the cases.
 
 ```bash
-python -m pytest rrt_planner/test/test_core.py
-python -m pytest rrt_planner/test/test_core.py -k detour
-python -m pytest rrt_planner/test/test_core.py --collect-only
+python -m pytest rrt_planner/test/unit
+python -m pytest rrt_planner/test/unit -k detour
+python -m pytest rrt_planner/test/unit --collect-only
 ```
+
+Inspect `--setup-show` for fixture setup and `-ra` for skips. An empty selection fails collection. The standalone suite runs only unit tests. Add `-ra --setup-show` to the run to inspect fixtures.
 
 | Test file | Checks |
 | --- | --- |
-| `test_core.py` | Joint intervals, exact endpoints, blocked connections, detours and sample spacing |
+| `unit/test_bounds.py` | Joint limits, endpoints and search budgets |
+| `unit/test_search.py` | Obstacle detours, blocked paths and repeated samples |
 
 
 ---
@@ -53,10 +56,10 @@ python -m pytest rrt_planner/test/test_core.py --collect-only
 
 ## Coverage
 
-From the same shell, measure statements and branches in the installed `core.py` module. The filter excludes the ROS adapter, tests and generated files.
+From the same shell, measure statements and branches in the installed numerical modules listed in the filter. The filter excludes the ROS adapter, tests and generated files.
 
 ```bash
-coverage run --branch --include="*/rrt_planner/core.py" -m pytest rrt_planner/test/test_core.py
+coverage run --branch --include="*/rrt_planner/core.py,*/rrt_planner/path.py,*/rrt_planner/tree.py,*/rrt_planner/validation.py" -m pytest rrt_planner/test/unit
 coverage report -m
 coverage html
 python -m webbrowser "file://$PWD/htmlcov/index.html"

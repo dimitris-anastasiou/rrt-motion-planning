@@ -1,14 +1,13 @@
 """Bounded joint-space RRT with sampled edge validation and deterministic shortcutting."""
 
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 
 import numpy as np
-from numpy.typing import NDArray
 
-
-Configuration = NDArray[np.float64]
-Validity = Callable[[Configuration], bool]
+from .path import shortcut
+from .tree import Tree
+from .validation import Configuration, Validity, edge
 
 
 # ----------------------------------------------------------------------------------------------
@@ -73,36 +72,6 @@ class Planner:
 
 
     # ----------------------------------------------------------------------------------------------
-    # Segment validation
-    # ----------------------------------------------------------------------------------------------
-
-    def _edge(self, start: Configuration, end: Configuration, valid: Validity) -> list[Configuration]:
-        """
-        Sample a linear edge from a previously validated start.
-
-        Args:
-            start: Accepted tree vertex.
-            end: Candidate endpoint.
-            valid: State validity predicate.
-
-        Returns:
-            Samples including the endpoint, or an empty list on any invalid sample.
-        """
-        # Round up so the final interval never exceeds the requested resolution.
-        distance = np.linalg.norm(end - start)
-        count = max(1, math.ceil(distance / self.resolution))
-        samples = []
-
-        # Include the exact destination and stop on the first invalid state.
-        for index in range(1, count + 1):
-            point = end if index == count else start + (end - start) * (index / count)
-            if not valid(point):
-                return []
-            samples.append(point)
-        return samples
-
-
-    # ----------------------------------------------------------------------------------------------
     # Tree growth and path reconstruction
     # ----------------------------------------------------------------------------------------------
 
@@ -130,76 +99,35 @@ class Planner:
             return [root]
 
         # Prefer the direct segment when all of its samples are valid.
-        direct = self._edge(root, target, valid)
+        direct = edge(self.resolution, root, target, valid)
         if direct:
             return [root, *direct]
 
         # Create independent random state and seed the search tree.
         random = np.random.default_rng(seed)
-        vertices = [root]
-        parents = [-1]
+        tree = Tree(root)
 
         # Limit search work even when every candidate is rejected.
         for _ in range(self.iterations):
             sample = target if random.random() < self.goal_bias else random.uniform(self.lower, self.upper)
 
             # Find the closest existing configuration in Euclidean joint space.
-            distances = np.linalg.norm(vertices - sample, axis=1)
-            nearest = int(np.argmin(distances))
-            distance = distances[nearest]
+            nearest, distance = tree.nearest(sample)
             if distance == 0:
                 continue
 
             # Limit the displacement before testing the entire incoming edge.
-            origin = vertices[nearest]
+            origin = tree.vertices[nearest]
             candidate = origin + (sample - origin) * min(1.0, self.step / distance)
-            if not self._edge(origin, candidate, valid):
+            if not edge(self.resolution, origin, candidate, valid):
                 continue
 
             # Record the accepted vertex and its parent at matching indices.
-            vertices.append(candidate)
-            parents.append(nearest)
+            tree.append(candidate, nearest)
 
             # Only reconstruct a path after verifying the final connection.
             if np.linalg.norm(target - candidate) > self.step:
                 continue
-            if self._edge(candidate, target, valid):
-                chain = [target]
-                index = len(vertices) - 1
-
-                # Trace parent indices without duplicating an exact goal sample.
-                while index >= 0:
-                    if not np.array_equal(chain[-1], vertices[index]):
-                        chain.append(vertices[index])
-                    index = parents[index]
-                return self._shortcut(chain[::-1], valid)
+            if edge(self.resolution, candidate, target, valid):
+                return shortcut(self.resolution, tree.trace(target), valid)
         return []
-
-
-    def _shortcut(self, chain: list[Configuration], valid: Validity) -> list[Configuration]:
-        """
-        Recheck shortcut segments against the current validity source.
-
-        Args:
-            chain: Reconstructed parent chain in traversal order.
-            valid: State validity predicate.
-
-        Returns:
-            Densely sampled path, or an empty list if a connection became invalid.
-        """
-        # Connect to the furthest reachable successor at each retained vertex.
-        path = [chain[0]]
-        cursor = 0
-
-        # Retain only shortcuts whose samples still pass the validity check.
-        while cursor < len(chain) - 1:
-            # Try the longest shortcut first and fall back to adjacent vertices.
-            for successor in range(len(chain) - 1, cursor, -1):
-                samples = self._edge(chain[cursor], chain[successor], valid)
-                if samples:
-                    path.extend(samples)
-                    cursor = successor
-                    break
-            else:
-                return []
-        return path
